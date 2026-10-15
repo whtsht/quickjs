@@ -30,7 +30,12 @@
 #include <ctype.h>
 #include <sys/time.h>
 #include <math.h>
+#if !defined(__wasi__)
+/* Nothing in this file uses setjmp/longjmp, and wasi-sdk's <setjmp.h> is a
+   hard #error unless the unstandardized exception-handling proposal is
+   enabled. */
 #include <setjmp.h>
+#endif
 
 #include "cutils.h"
 #include "dtoa.h"

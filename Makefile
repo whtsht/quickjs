@@ -249,6 +249,26 @@ endif
 
 all: $(OBJDIR) $(OBJDIR)/quickjs.check.o $(OBJDIR)/qjs.check.o $(PROGS)
 
+# wasm32-wasi build, used as the guest binary of the wasm-meta JIT. It links
+# the engine and qjs-wasi.c only: quickjs-libc.c needs dlopen(), popen(),
+# fork(), pthread_create(), <termios.h> and <sys/wait.h>, which wasi-sdk does
+# not provide. Neither asyncify (QuickJS does not use setjmp/longjmp) nor
+# wasm-opt is applied — the fixture is the raw cross-build output, which keeps
+# its bytes reproducible, and a byte change there invalidates the recorded
+# guest addresses on the wasm-meta side.
+WASI_SDK_PATH ?= /opt/wasi-sdk
+WASI_CC=$(WASI_SDK_PATH)/bin/clang --sysroot=$(WASI_SDK_PATH)/share/wasi-sysroot
+WASI_CFLAGS=-O2 -fwrapv -DCONFIG_VERSION=\"$(shell cat VERSION)\"
+# --stack-first places the shadow stack below the data segments, so running
+# past its bottom traps instead of overwriting them.
+WASI_LDFLAGS=-Wl,-z,stack-size=8388608 -Wl,--stack-first -lm
+WASI_SRCS=quickjs.c dtoa.c libregexp.c libunicode.c cutils.c qjs-wasi.c
+
+wasm: qjs.wasm
+
+qjs.wasm: $(WASI_SRCS) quickjs.h cutils.h libregexp.h libunicode.h dtoa.h
+	$(WASI_CC) $(WASI_CFLAGS) -o $@ $(WASI_SRCS) $(WASI_LDFLAGS)
+
 QJS_LIB_OBJS=$(OBJDIR)/quickjs.o $(OBJDIR)/dtoa.o $(OBJDIR)/libregexp.o $(OBJDIR)/libunicode.o $(OBJDIR)/cutils.o $(OBJDIR)/quickjs-libc.o
 
 QJS_OBJS=$(OBJDIR)/qjs.o $(OBJDIR)/repl.o $(QJS_LIB_OBJS)
@@ -373,6 +393,7 @@ clean:
 	rm -rf $(OBJDIR)/ *.dSYM/ qjs-debug$(EXE)
 	rm -rf run-test262-debug$(EXE)
 	rm -f run_octane run_sunspider_like
+	rm -f qjs.wasm
 
 install: all
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin"

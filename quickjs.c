@@ -34,7 +34,7 @@
 #include <math.h>
 #if defined(__APPLE__)
 #include <malloc/malloc.h>
-#elif defined(__linux__) || defined(__GLIBC__)
+#elif defined(__linux__) || defined(__GLIBC__) || defined(__wasi__)
 #include <malloc.h>
 #elif defined(__FreeBSD__)
 #include <malloc_np.h>
@@ -49,7 +49,11 @@
 
 #define OPTIMIZE         1
 #define SHORT_OPCODES    1
-#if defined(__EMSCRIPTEN__)
+/* Wasm has no indirect branch, so computed goto is lowered to a dispatch loop
+ * whose control flow the tracing JIT reads worse than the switch does: measured
+ * on wasm-meta, it costs a few instructions on every compiled loop and makes
+ * the bubblesort and spectral_norm inner loops blacklist instead of compile. */
+#if defined(__EMSCRIPTEN__) || defined(__wasi__)
 #define DIRECT_DISPATCH  0
 #else
 #define DIRECT_DISPATCH  1
@@ -68,7 +72,7 @@
 
 /* define to include Atomics.* operations which depend on the OS
    threads */
-#if !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__) && !defined(__wasi__)
 #define CONFIG_ATOMICS
 #endif
 

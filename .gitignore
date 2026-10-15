@@ -12,6 +12,7 @@ hello.c
 microbench*.txt
 qjs
 qjs.exe
+qjs.wasm
 qjsc
 qjsc.exe
 host-qjsc
