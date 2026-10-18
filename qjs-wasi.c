@@ -35,7 +35,8 @@
  * measured against. Re-check them when the upstream versions change.
  *
  * cpuTime() is not upstream: qjs.c defines the same global, so that a
- * benchmark times itself on one clock under both builds.
+ * benchmark times itself on one clock under both builds. Under a runtime with
+ * no process CPU-time clock it returns elapsed time instead.
  */
 #include <stdlib.h>
 #include <stdio.h>
@@ -87,14 +88,25 @@ static JSValue js_console_log(JSContext *ctx, JSValueConst this_val,
 /* The CPU time the process has used, in seconds, as Lua's os.clock() gives
    it. wasi-libc's clock() reads the monotonic clock, which also counts the time
    the process spends off the CPU, so the process CPU-time clock is read
-   directly. */
+   directly. A runtime that offers no such clock answers its id with an error
+   (wasmtime does), and is read on the monotonic clock instead, whose readings
+   are elapsed time; the first failure switches for the rest of the run, so
+   that the readings one run takes are all of one clock. */
+static __wasi_clockid_t cpu_time_clock = __WASI_CLOCKID_PROCESS_CPUTIME_ID;
+
 static JSValue js_cpu_time(JSContext *ctx, JSValueConst this_val,
                            int argc, JSValueConst *argv)
 {
     __wasi_timestamp_t t;
 
-    if (__wasi_clock_time_get(__WASI_CLOCKID_PROCESS_CPUTIME_ID, 1, &t) != 0)
-        return JS_ThrowInternalError(ctx, "cannot read the process CPU-time clock");
+    if (__wasi_clock_time_get(cpu_time_clock, 1, &t) != 0) {
+        if (cpu_time_clock == __WASI_CLOCKID_MONOTONIC)
+            return JS_ThrowInternalError(ctx, "cannot read the monotonic clock");
+        cpu_time_clock = __WASI_CLOCKID_MONOTONIC;
+        if (__wasi_clock_time_get(cpu_time_clock, 1, &t) != 0)
+            return JS_ThrowInternalError(ctx, "cannot read the process CPU-time clock "
+                                         "or the monotonic clock");
+    }
     return JS_NewFloat64(ctx, t / 1e9);
 }
 
