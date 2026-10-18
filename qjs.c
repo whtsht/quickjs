@@ -103,6 +103,19 @@ static int eval_file(JSContext *ctx, const char *filename, int module, int stric
     return ret;
 }
 
+/* The CPU time the process has used, in seconds, as Lua's os.clock() gives
+   it. qjs-wasi.c defines the same global for the wasm build, so that a script
+   times itself on the same clock under both. */
+static JSValue js_cpu_time(JSContext *ctx, JSValueConst this_val,
+                           int argc, JSValueConst *argv)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0)
+        return JS_ThrowInternalError(ctx, "cannot read the process CPU-time clock");
+    return JS_NewFloat64(ctx, ts.tv_sec + ts.tv_nsec / 1e9);
+}
+
 /* also used to initialize the worker context */
 static JSContext *JS_NewCustomContext(JSRuntime *rt)
 {
@@ -482,7 +495,13 @@ int main(int argc, char **argv)
     }
 
     if (!empty_run) {
+        JSValue global_obj;
+
         js_std_add_helpers(ctx, argc - optind, argv + optind);
+        global_obj = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, global_obj, "cpuTime",
+                          JS_NewCFunction(ctx, js_cpu_time, "cpuTime", 0));
+        JS_FreeValue(ctx, global_obj);
 
         /* make 'std' and 'os' visible to non module code */
         if (load_std) {

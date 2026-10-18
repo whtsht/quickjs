@@ -26,17 +26,21 @@
  * qjs.c links quickjs-libc.c, which needs dlopen(), popen(), fork(),
  * pthread_create(), <termios.h> and <sys/wait.h>. wasi-sdk provides none of
  * them, so this is a separate entry point that links the engine alone. It
- * evaluates one script file and gives it print(), console.log() and
- * scriptArgs; the std and os modules and Atomics are absent.
+ * evaluates one script file and gives it print(), console.log(), scriptArgs
+ * and cpuTime(); the std and os modules and Atomics are absent.
  *
  * print(), console.log() and scriptArgs are transcribed from quickjs-libc.c
  * (js_print, js_console_log, js_std_add_helpers) so that output and argument
  * indices match the native qjs binary, which is the baseline this build is
  * measured against. Re-check them when the upstream versions change.
+ *
+ * cpuTime() is not upstream: qjs.c defines the same global, so that a
+ * benchmark times itself on one clock under both builds.
  */
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <wasi/api.h>
 
 #include "quickjs.h"
 
@@ -80,6 +84,20 @@ static JSValue js_console_log(JSContext *ctx, JSValueConst this_val,
     return ret;
 }
 
+/* The CPU time the process has used, in seconds, as Lua's os.clock() gives
+   it. wasi-libc's clock() reads the monotonic clock, which also counts the time
+   the process spends off the CPU, so the process CPU-time clock is read
+   directly. */
+static JSValue js_cpu_time(JSContext *ctx, JSValueConst this_val,
+                           int argc, JSValueConst *argv)
+{
+    __wasi_timestamp_t t;
+
+    if (__wasi_clock_time_get(__WASI_CLOCKID_PROCESS_CPUTIME_ID, 1, &t) != 0)
+        return JS_ThrowInternalError(ctx, "cannot read the process CPU-time clock");
+    return JS_NewFloat64(ctx, t / 1e9);
+}
+
 static void add_helpers(JSContext *ctx, int argc, char **argv)
 {
     JSValue global_obj, console, args;
@@ -100,6 +118,9 @@ static void add_helpers(JSContext *ctx, int argc, char **argv)
 
     JS_SetPropertyStr(ctx, global_obj, "print",
                       JS_NewCFunction(ctx, js_print, "print", 1));
+
+    JS_SetPropertyStr(ctx, global_obj, "cpuTime",
+                      JS_NewCFunction(ctx, js_cpu_time, "cpuTime", 0));
 
     JS_FreeValue(ctx, global_obj);
 }
